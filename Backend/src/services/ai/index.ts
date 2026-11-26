@@ -14,7 +14,7 @@ import {
   generateWithGroq,
   streamWithGroq,
 } from "./groq.provider.js";
-import { geminiModel, groqModel } from "../../config/config.js";
+import { geminiApiKey, geminiModel, groqApiKey, groqModel } from "../../config/config.js";
 import {
   AIProviderError,
   AIServiceError,
@@ -76,7 +76,14 @@ async function generateResponse(
   verifiedPatientContext?: string,
   temporalContext: TemporalContext = createTemporalContext(),
 ): Promise<AIResponse> {
-  if (geminiQuotaCoolingDown()) {
+  if (geminiApiKey === "" && groqApiKey === "") {
+    throw new AIServiceError("AI service keys are not configured.", 503);
+  }
+
+  if (geminiApiKey === "" && groqApiKey !== "") {
+    return generateWithGroq(messages, attachments, verifiedPatientContext, temporalContext);
+  }
+  if (groqApiKey !== "" && geminiQuotaCoolingDown()) {
     logger.warn("Skipping Gemini generation during quota backoff", {
       remainingMs: geminiQuotaBackoffUntil - Date.now(),
     });
@@ -126,7 +133,7 @@ async function generateResponse(
       throw new AIServiceError(AI_UNAVAILABLE_MESSAGE, 503, firstError);
     }
 
-    if (geminiQuotaCoolingDown()) {
+    if (groqApiKey !== "" && geminiQuotaCoolingDown()) {
       logger.warn("Gemini quota exhausted; failing over to Groq without retry", {
         remainingMs: geminiQuotaBackoffUntil - Date.now(),
       });
@@ -204,7 +211,14 @@ async function generateToolCalls(
   tools: AIToolDefinition[],
   temporalContext: TemporalContext = createTemporalContext(),
 ): Promise<AIToolCallResponse> {
-  if (geminiQuotaCoolingDown()) {
+  if (geminiApiKey === "" && groqApiKey === "") {
+    throw new AIServiceError("AI service keys are not configured.", 503);
+  }
+
+  if (geminiApiKey === "" && groqApiKey !== "") {
+    return generateToolCallsWithGroq(messages, tools, temporalContext);
+  }
+  if (groqApiKey !== "" && geminiQuotaCoolingDown()) {
     logger.warn("Skipping Gemini function calling during quota backoff", {
       remainingMs: geminiQuotaBackoffUntil - Date.now(),
       toolCount: tools.length,
@@ -218,7 +232,7 @@ async function generateToolCalls(
     if (!(firstError instanceof AIProviderError) || !firstError.retryable) {
       throw new AIServiceError(AI_UNAVAILABLE_MESSAGE, 503, firstError);
     }
-    if (geminiQuotaCoolingDown()) {
+    if (groqApiKey !== "" && geminiQuotaCoolingDown()) {
       logger.warn("Gemini quota exhausted; using Groq function calling without retry", {
         remainingMs: geminiQuotaBackoffUntil - Date.now(),
         toolCount: tools.length,
@@ -283,15 +297,24 @@ async function* streamResponse(
   verifiedPatientContext?: string,
   temporalContext: TemporalContext = createTemporalContext(),
 ): AsyncGenerator<AIStreamEvent> {
+  if (geminiApiKey === "" && groqApiKey === "") {
+    throw new AIServiceError("AI service keys are not configured.", 503);
+  }
+
   const startedAt = Date.now();
 
-  const attempts: StreamAttempt[] = geminiQuotaCoolingDown()
+  const attempts: StreamAttempt[] = geminiApiKey === "" || (groqApiKey !== "" && geminiQuotaCoolingDown())
     ? [{ provider: "groq", model: groqModel, run: streamWithGroq }]
     : [
       { provider: "gemini", model: geminiModel, run: streamWithGemini },
       { provider: "gemini", model: geminiModel, run: streamWithGemini },
       { provider: "groq", model: groqModel, run: streamWithGroq },
     ];
+
+  if (groqApiKey === "") {
+    const groqAttempt = attempts.findIndex((attempt) => attempt.provider === "groq");
+    if (groqAttempt >= 0) attempts.splice(groqAttempt, 1);
+  }
 
   logger.info("AI stream started", {
     provider: attempts[0].provider,

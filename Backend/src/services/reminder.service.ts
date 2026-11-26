@@ -92,6 +92,26 @@ export async function listDueReminderJobs(userId: string, now = new Date()) {
   });
 }
 
+/** Future jobs already materialized by the scheduler for this patient. */
+export async function listUpcomingReminderJobs(userId: string, now = new Date()) {
+  return prisma.reminderJob.findMany({
+    where: {
+      userId,
+      status: "PENDING",
+      scheduledFor: { gt: now },
+      schedule: { status: "ACTIVE" },
+      medication: { status: "ACTIVE" },
+    },
+    select: {
+      id: true,
+      scheduledFor: true,
+      medication: { select: { name: true, strength: true } },
+      scheduleId: true,
+    },
+    orderBy: { scheduledFor: "asc" },
+  });
+}
+
 /** Marks an unrecorded scheduled dose as missed only after a generous grace
  * period. The patient may still correct it later by logging a dose. */
 export async function reconcileMissedDoseEvents(now = new Date()) {

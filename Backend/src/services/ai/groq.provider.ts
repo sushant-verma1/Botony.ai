@@ -18,7 +18,7 @@ import { AIProviderError } from "./types.js";
 // Groq exposes an OpenAI-compatible endpoint, so the installed SDK is reused
 // rather than adding another client library.
 const client = new OpenAI({
-  apiKey: groqApiKey,
+  apiKey: groqApiKey || "not-configured",
   baseURL: "https://api.groq.com/openai/v1",
   timeout: 30_000,
 });
@@ -104,6 +104,7 @@ async function generateWithGroq(
   verifiedPatientContext?: string,
   temporalContext?: TemporalContext,
 ): Promise<AIResponse> {
+  if (!groqApiKey) throw new AIProviderError("Groq API key is not configured.", "groq", false);
   const startedAt = Date.now();
   const imageCount = attachments.filter((a) => a.type === "image").length;
   try {
@@ -247,6 +248,7 @@ async function generateToolCallsWithGroq(
   tools: AIToolDefinition[],
   temporalContext?: TemporalContext,
 ): Promise<AIToolCallResponse> {
+  if (!groqApiKey) throw new AIProviderError("Groq API key is not configured.", "groq", false);
   const startedAt = Date.now();
   try {
     const response = await client.chat.completions.create({
@@ -326,6 +328,7 @@ async function* streamWithGroq(
   verifiedPatientContext?: string,
   temporalContext?: TemporalContext,
 ): AsyncGenerator<string> {
+  if (!groqApiKey) throw new AIProviderError("Groq API key is not configured.", "groq", false);
   const startedAt = Date.now();
   const imageCount = attachments.filter((a) => a.type === "image").length;
   const filter = createReasoningFilter();

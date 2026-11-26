@@ -24,19 +24,19 @@ const refreshTokenSecret = getEnv("REFRESH_TOKEN_SECRET");
 
 // Groq is the fallback provider. The model must be vision-capable: image
 // attachments follow the same path here as they do on Gemini.
-const groqApiKey = getEnv("GROQ_API_KEY");
+const groqApiKey = getOptionalEnv("GROQ_API_KEY", "");
 const groqModel = getOptionalEnv(
   "GROQ_MODEL",
   "qwen/qwen3.8-27b",
 );
 
-const geminiApiKey = getEnv("GEMINI_API_KEY");
+const geminiApiKey = getOptionalEnv("GEMINI_API_KEY", "");
 const geminiModel = getOptionalEnv("GEMINI_MODEL", "gemini-3.6-flash");
 const geminiEmbeddingModel = getOptionalEnv("GEMINI_EMBEDDING_MODEL", "gemini-embedding-001");
 
-const cloudinaryCloudName = getEnv("CLOUDINARY_CLOUD_NAME");
-const cloudinaryApiKey = getEnv("CLOUDINARY_API_KEY");
-const cloudinaryApiSecret = getEnv("CLOUDINARY_API_SECRET");
+const cloudinaryCloudName = getOptionalEnv("CLOUDINARY_CLOUD_NAME", "");
+const cloudinaryApiKey = getOptionalEnv("CLOUDINARY_API_KEY", "");
+const cloudinaryApiSecret = getOptionalEnv("CLOUDINARY_API_SECRET", "");
 
 const isProduction = (process.env.NODE_ENV || "development") === "production";
 

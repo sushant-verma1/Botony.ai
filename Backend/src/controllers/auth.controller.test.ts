@@ -47,6 +47,19 @@ describe("registerController", () => {
     age: 20,
   };
 
+  it("uses a secure cross-site refresh cookie for the Android origin", async () => {
+    vi.mocked(prisma.user.findFirst).mockResolvedValue(null as never);
+    vi.mocked(prisma.user.create).mockResolvedValue({
+      id: "user-1", email: body.email, firstName: body.firstName,
+      lastName: body.lastName, password: "hashed", age: body.age,
+    } as never);
+    const req = buildReq({ body, headers: { origin: "https://localhost" } });
+    const res = createMockRes();
+    await registerController(req, res);
+    expect(res.cookie).toHaveBeenCalledWith("refreshToken", expect.any(String),
+      expect.objectContaining({ httpOnly: true, secure: true, sameSite: "none" }));
+  });
+
   it("creates a user, sets the refresh cookie, and returns 201", async () => {
     vi.mocked(prisma.user.findFirst).mockResolvedValue(null as never);
     vi.mocked(prisma.user.create).mockResolvedValue({

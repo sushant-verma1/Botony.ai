@@ -2,7 +2,7 @@ import { randomUUID } from "node:crypto";
 import { fileTypeFromBuffer } from "file-type";
 import { extractText } from "unpdf";
 import { cloudinary } from "../config/cloudinary.js";
-import { cloudinaryApiSecret } from "../config/config.js";
+import { cloudinaryApiKey, cloudinaryApiSecret, cloudinaryCloudName } from "../config/config.js";
 import { prisma } from "../config/db.js";
 import logger from "./logger.js";
 import { describeError } from "../utils/error.util.js";
@@ -158,6 +158,9 @@ export async function requestUploadSignature(
   userId: string,
   request: UploadSignatureRequest,
 ): Promise<UploadSignatureResult> {
+  if (!cloudinaryCloudName || !cloudinaryApiKey || !cloudinaryApiSecret) {
+    throw new AttachmentError("Photo storage is not configured.", 503);
+  }
   const { kind, mimeType, sizeBytes } = request;
   const expectedKind = mimeToKind(mimeType);
 

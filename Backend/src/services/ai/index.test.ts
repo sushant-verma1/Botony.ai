@@ -80,7 +80,7 @@ describe("generateResponse failover", () => {
 
   it("fails over to Groq once both Gemini attempts are exhausted", async () => {
     mockGenerateWithGemini.mockRejectedValue(
-      new AIProviderError("rate limited", "gemini", true, 429),
+      new AIProviderError("upstream unavailable", "gemini", true, 503),
     );
     mockGenerateWithGroq.mockResolvedValue({
       text: "groq covers it",
@@ -187,7 +187,7 @@ describe("streamResponse", () => {
 
   it("streams Groq successfully when it is the provider that runs", async () => {
     mockStreamWithGemini.mockImplementation(
-      providerStream([], new AIProviderError("429", "gemini", true, 429)),
+      providerStream([], new AIProviderError("unavailable", "gemini", true, 503)),
     );
     mockStreamWithGroq.mockImplementation(providerStream(["groq ", "answer"]));
 

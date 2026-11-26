@@ -4,6 +4,7 @@ import { validate } from "../middleware/validate.middleware.js";
 import { logReminderDoseSchema } from "../validation/validate.js";
 import {
   listDueRemindersController,
+  listUpcomingRemindersController,
   listDoseHistoryController,
   logReminderDoseController,
 } from "../controllers/reminder.controller.js";
@@ -11,6 +12,7 @@ import {
 const reminderRouter = Express.Router();
 
 reminderRouter.get("/due", protect, listDueRemindersController);
+reminderRouter.get("/upcoming", protect, listUpcomingRemindersController);
 reminderRouter.get("/history", protect, listDoseHistoryController);
 reminderRouter.post(
   "/:id/dose-event",

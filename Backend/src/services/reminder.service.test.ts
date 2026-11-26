@@ -17,6 +17,7 @@ import {
   dispatchDueInAppReminders,
   logReminderDose,
   listDueReminderJobs,
+  listUpcomingReminderJobs,
   reconcileMissedDoseEvents,
   listUnreadNotifications,
 } from "./reminder.service.js";
@@ -44,6 +45,19 @@ describe("reminder service", () => {
         },
       }),
     );
+  });
+
+  it("loads only the patient's future active reminder jobs", async () => {
+    vi.mocked(prisma.reminderJob.findMany).mockResolvedValue([] as never);
+    const now = new Date("2026-11-02T10:00:00.000Z");
+    await listUpcomingReminderJobs("user-1", now);
+    expect(prisma.reminderJob.findMany).toHaveBeenCalledWith(expect.objectContaining({
+      where: {
+        userId: "user-1", status: "PENDING", scheduledFor: { gt: now },
+        schedule: { status: "ACTIVE" }, medication: { status: "ACTIVE" },
+      },
+      orderBy: { scheduledFor: "asc" },
+    }));
   });
 
   it("rejects future dose logging before any database action", async () => {

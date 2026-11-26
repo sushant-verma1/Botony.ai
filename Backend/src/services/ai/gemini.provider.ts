@@ -17,7 +17,7 @@ import type {
 } from "./types.js";
 import { AIProviderError } from "./types.js";
 
-const ai = new GoogleGenAI({ apiKey: geminiApiKey });
+const ai = new GoogleGenAI({ apiKey: geminiApiKey || "not-configured" });
 
 interface GeminiPart {
   text?: string;
@@ -81,6 +81,7 @@ async function generateWithGemini(
   verifiedPatientContext?: string,
   temporalContext?: TemporalContext,
 ): Promise<AIResponse> {
+  if (!geminiApiKey) throw new AIProviderError("Gemini API key is not configured.", "gemini", false);
   const startedAt = Date.now();
   try {
     logger.info("Calling Gemini API", {
@@ -206,6 +207,7 @@ async function generateToolCallsWithGemini(
   tools: AIToolDefinition[],
   temporalContext?: TemporalContext,
 ): Promise<AIToolCallResponse> {
+  if (!geminiApiKey) throw new AIProviderError("Gemini API key is not configured.", "gemini", false);
   const startedAt = Date.now();
   try {
     const response = await ai.models.generateContent({
@@ -252,6 +254,7 @@ async function generateToolCallsWithGemini(
 
 /** Text embeddings used only for server-side tool discovery; no patient text is logged. */
 async function embedTextWithGemini(texts: string[]): Promise<number[][]> {
+  if (!geminiApiKey) throw new AIProviderError("Gemini API key is not configured.", "gemini", false);
   if (texts.length === 0) return [];
   try {
     const response = await ai.models.embedContent({
@@ -306,6 +309,7 @@ async function* streamWithGemini(
   verifiedPatientContext?: string,
   temporalContext?: TemporalContext,
 ): AsyncGenerator<string> {
+  if (!geminiApiKey) throw new AIProviderError("Gemini API key is not configured.", "gemini", false);
   const startedAt = Date.now();
   const filter = createReasoningFilter();
   let chunks = 0;
