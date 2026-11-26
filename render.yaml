@@ -1,0 +1,37 @@
+﻿services:
+  - type: web
+    name: botony-backend
+    runtime: docker
+    dockerContext: ./Backend
+    dockerfilePath: ./Backend/Dockerfile
+    region: singapore
+    plan: free
+    healthCheckPath: /health/ready
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: DATABASE_URL
+        sync: false
+      - key: ACCESS_TOKEN_SECRET
+        generateValue: true
+      - key: REFRESH_TOKEN_SECRET
+        generateValue: true
+      - key: REDIS_URL
+        fromService:
+          type: keyvalue
+          name: captcha-redis
+          property: connectionString
+      - key: REMINDER_QUEUE_PREFIX
+        value: botony
+      - key: ALLOWED_ORIGINS
+        value: https://localhost
+      - key: GEMINI_API_KEY
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: CLOUDINARY_CLOUD_NAME
+        sync: false
+      - key: CLOUDINARY_API_KEY
+        sync: false
+      - key: CLOUDINARY_API_SECRET
+        sync: false

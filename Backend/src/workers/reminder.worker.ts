@@ -1,14 +1,14 @@
 import "dotenv/config";
 import { Queue, Worker } from "bullmq";
 import { Redis } from "ioredis";
-import { redisUrl } from "../config/config.js";
+import { redisUrl, reminderQueuePrefix } from "../config/config.js";
 import { prisma } from "../config/db.js";
 import logger from "../services/logger.js";
 import { reconcileReminderQueue, REMINDER_QUEUE_NAME } from "../services/reminder.queue.js";
 import { dispatchReminderJob, materializeMedicationReminderJobs, reconcileMissedDoseEvents, recoverStaleReminderJobs } from "../services/reminder.service.js";
 
 const connection = new Redis(redisUrl, { maxRetriesPerRequest: null });
-const queue = new Queue(REMINDER_QUEUE_NAME, { connection });
+const queue = new Queue(REMINDER_QUEUE_NAME, { connection, prefix: reminderQueuePrefix });
 
 async function bootstrap(): Promise<void> {
   await prisma.$connect();
@@ -33,7 +33,7 @@ const worker = new Worker(REMINDER_QUEUE_NAME, async (job) => {
     if (recovered.recovered) await reconcileReminderQueue();
     return recovered;
   }
-}, { connection, concurrency: 10 });
+}, { connection, prefix: reminderQueuePrefix, concurrency: 10 });
 
 worker.on("failed", (job, error) => logger.error("Reminder worker job failed", { jobId: job?.id, name: job?.name, message: error.message }));
 

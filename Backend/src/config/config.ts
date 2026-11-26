@@ -68,6 +68,7 @@ const medicationScheduleMaterializationIntervalMs = getIntEnv(
 // Redis is infrastructure for BullMQ and cross-instance notification fan-out;
 // Postgres remains the durable reminder and notification store.
 const redisUrl = getOptionalEnv("REDIS_URL", "redis://localhost:6379");
+const reminderQueuePrefix = getOptionalEnv("REMINDER_QUEUE_PREFIX", "bull");
 
 const vapidPublicKey = process.env.VAPID_PUBLIC_KEY || "";
 const vapidPrivateKey = process.env.VAPID_PRIVATE_KEY || "";
@@ -99,6 +100,7 @@ export {
   attachmentCleanupIntervalMs,
   medicationScheduleMaterializationIntervalMs,
   redisUrl,
+  reminderQueuePrefix,
   vapidPublicKey,
   vapidPrivateKey,
   vapidSubject,

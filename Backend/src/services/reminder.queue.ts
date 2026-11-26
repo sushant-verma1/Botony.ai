@@ -1,6 +1,6 @@
 import { Queue } from "bullmq";
 import { Redis } from "ioredis";
-import { redisUrl } from "../config/config.js";
+import { redisUrl, reminderQueuePrefix } from "../config/config.js";
 import { prisma } from "../config/db.js";
 import logger from "./logger.js";
 
@@ -18,6 +18,7 @@ function getConnection(): Redis {
 export function getReminderQueue(): Queue<ReminderQueueJob> {
   queue ??= new Queue<ReminderQueueJob>(REMINDER_QUEUE_NAME, {
     connection: getConnection(),
+    prefix: reminderQueuePrefix,
     defaultJobOptions: {
       attempts: 3,
       backoff: { type: "exponential", delay: 1_000 },
