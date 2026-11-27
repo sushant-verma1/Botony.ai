@@ -42,6 +42,8 @@ describe("medication schedule agent draft parser", () => {
     )).toEqual({
       kind: "clarification",
       question: "What reminder time should I use?",
+      missingFields: [],
+      partial: {},
     });
   });
 

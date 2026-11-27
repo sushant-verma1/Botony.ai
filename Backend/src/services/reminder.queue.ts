@@ -31,6 +31,7 @@ export function getReminderQueue(): Queue<ReminderQueueJob> {
 
 /** Readiness probe only: it does not create, remove, or inspect reminder jobs. */
 export async function checkReminderRedis(): Promise<void> {
+  if (process.env.CLOUDFLARE_WORKER === "true") return;
   await getConnection().ping();
 }
 
@@ -66,6 +67,7 @@ export async function reconcileReminderQueue(): Promise<{ queued: number }> {
 }
 
 export async function syncReminderQueueForSchedule(scheduleId: string): Promise<void> {
+  if (process.env.CLOUDFLARE_WORKER === "true") return;
   try {
     const jobs = await prisma.reminderJob.findMany({
       where: { scheduleId, status: "PENDING" },
@@ -83,6 +85,7 @@ export async function syncReminderQueueForSchedule(scheduleId: string): Promise<
 }
 
 export async function removeReminderQueueJobs(reminderJobIds: string[]): Promise<void> {
+  if (process.env.CLOUDFLARE_WORKER === "true") return;
   try {
     await Promise.all(reminderJobIds.map(removeReminderJob));
   } catch (error) {

@@ -36,7 +36,9 @@ app.use(
 // Files never pass through this backend — they go straight from the browser
 // to Cloudinary — so JSON bodies never need to carry more than metadata.
 app.use(express.json({ limit: "100kb" }));
-app.use(morgan("dev"));
+if (process.env.CLOUDFLARE_WORKER !== "true") {
+  app.use(morgan("dev"));
+}
 app.use(cookieParser());
 
 app.use("/api/auth", authRouter);

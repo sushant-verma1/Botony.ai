@@ -562,6 +562,7 @@ describe("messageController", () => {
         [],
         expect.any(AbortSignal),
         "VERIFIED_PATIENT_CONTEXT_START\nVERIFIED_PATIENT_CONTEXT_END",
+        expect.objectContaining({ referenceUtc: expect.any(String) }),
       );
     });
 

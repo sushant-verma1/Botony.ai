@@ -34,6 +34,7 @@ export async function markNotificationReadController(
 }
 
 export async function streamNotificationsController(req: Request, res: Response) {
+  if (process.env.CLOUDFLARE_WORKER === "true") return res.status(501).json({ message: "Live notifications are unavailable; poll for updates." });
   openEventStream(res);
   const unregister = registerNotificationStream(req.user.userId, res);
   const notifications = await listUnreadNotifications(req.user.userId);

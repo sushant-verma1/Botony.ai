@@ -4,3 +4,6 @@ node_modules/
 *.log
 .DS_Store
 dist/
+Backend/.wrangler/
+Backend/.wrangler-check/
+Backend/.dev.vars*

@@ -16,7 +16,7 @@ export async function readyController(_req: Request, res: Response) {
       prisma.$queryRawUnsafe("SELECT 1"),
       checkReminderRedis(),
     ]);
-    return res.status(200).json({ status: "ready", database: "ok", redis: "ok" });
+    return res.status(200).json({ status: "ready", database: "ok", redis: process.env.CLOUDFLARE_WORKER === "true" ? "not_required" : "ok" });
   } catch (error) {
     logger.error("Readiness check failed", {
       message: error instanceof Error ? error.message : "unknown",

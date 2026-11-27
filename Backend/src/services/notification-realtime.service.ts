@@ -48,6 +48,7 @@ export function registerNotificationStream(userId: string, res: Response): () =>
 }
 
 export async function publishNotification(notification: RealtimeNotification): Promise<void> {
+  if (process.env.CLOUDFLARE_WORKER === "true") return;
   await getPublisher().publish(REMINDER_NOTIFICATION_CHANNEL, JSON.stringify(notification));
 }
 
