@@ -27,6 +27,7 @@ vi.mock("../config/db.js", () => ({
       findFirst: vi.fn(),
       findUnique: vi.fn(),
     },
+    attachment: { findMany: vi.fn() },
     auditEvent: {
       create: vi.fn(),
     },
@@ -64,6 +65,14 @@ vi.mock("../services/attachment.service.js", async (importOriginal) => {
     validateAttachmentsForMessage: mockValidateAttachmentsForMessage,
     bindAttachmentsToMessage: mockBindAttachmentsToMessage,
   };
+});
+
+const { mockBuildReportContext } = vi.hoisted(() => ({
+  mockBuildReportContext: vi.fn(),
+}));
+vi.mock("../services/report-context.service.js", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../services/report-context.service.js")>();
+  return { ...actual, buildReportContext: mockBuildReportContext };
 });
 
 const { mockBuildVerifiedMemoryContext } = vi.hoisted(() => ({
@@ -193,6 +202,7 @@ beforeEach(() => {
   mockValidateAttachmentsForMessage.mockReset().mockResolvedValue([]);
   mockBindAttachmentsToMessage.mockReset().mockResolvedValue(undefined);
   mockBuildVerifiedMemoryContext.mockReset().mockResolvedValue(undefined);
+  mockBuildReportContext.mockReset().mockResolvedValue(undefined);
   mockDraftMedicationScheduleFromRequest.mockReset();
   mockSelectAgentTool.mockReset().mockResolvedValue({ toolName: "none" });
   mockHasDeterministicMedicationScheduleIntent.mockReset().mockReturnValue(false);
@@ -339,6 +349,7 @@ describe("deleteConversationController", () => {
   });
 
   it("deletes the conversation on success", async () => {
+    vi.mocked(prisma.attachment.findMany).mockResolvedValue([]);
     vi.mocked(prisma.conversation.findUnique).mockResolvedValue({
       userId: "user-1",
     } as never);
@@ -915,7 +926,7 @@ describe("messageController", () => {
           message: "Message exceeds token limit. Please start a new conversation.",
         }),
       );
-      expect(prisma.message.create).toHaveBeenCalledTimes(1);
+      expect(prisma.message.create).not.toHaveBeenCalled();
     });
   });
 
@@ -1397,6 +1408,38 @@ describe("messageController streaming", () => {
       body: { content: "I have a mild headache" },
     } as never);
   }
+
+  it("validates a direct report answer before sending or saving it", async () => {
+    mockStreamingFlow();
+    mockBuildReportContext.mockResolvedValue('[{"source":"report report-1, page 2"}]');
+    mockDiscoverToolCall.mockResolvedValue({ text: "Result [report other, page 2].", provider: "gemini" });
+    const res = createMockRes();
+    await messageController(buildMessageReq(), res);
+    expect(sseBody(res)).toContain("could not verify");
+    expect(sseBody(res)).not.toContain("report other");
+  });
+
+  it("buffers and validates a streamed report answer", async () => {
+    mockStreamingFlow();
+    mockBuildReportContext.mockResolvedValue('[{"source":"report report-1, page 2"}]');
+    mockStreamResponse.mockImplementation(() => aiStream("Result [report other, page 2]."));
+    const res = createMockRes();
+    await messageController(buildMessageReq(), res);
+    expect(sseBody(res)).toContain("could not verify");
+    expect(sseBody(res)).not.toContain("report other");
+  });
+
+  it("sends an attached image to the vision response instead of text-only discovery", async () => {
+    mockStreamingFlow();
+    mockValidateAttachmentsForMessage.mockResolvedValue([{ id: "att-1", status: "READY", mimeType: "image/jpeg", publicId: "image-test" }]);
+    mockDiscoverToolCall.mockResolvedValue({ text: "Please attach the image", provider: "gemini" });
+    mockStreamResponse.mockImplementation(() => aiStream("The image shows a medicine label."));
+    const res = createMockRes();
+    await messageController(buildReq({ params: { chatid: "conv-1" }, body: { content: "Read my prescription", attachmentIds: ["att-1"] } } as never), res);
+    expect(mockDiscoverToolCall).not.toHaveBeenCalled();
+    expect(mockStreamResponse).toHaveBeenCalledOnce();
+    expect(mockStreamResponse.mock.calls[0][1]).toEqual([expect.objectContaining({ type: "image" })]);
+  });
 
   it("answers as an event stream, not JSON", async () => {
     mockStreamingFlow();

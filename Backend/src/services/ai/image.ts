@@ -19,6 +19,10 @@ export async function inlineImage(
   provider: "gemini" | "groq",
 ): Promise<InlinedImage> {
   const startedAt = Date.now();
+  if (url.startsWith("data:image/jpeg;base64,")) {
+    const base64 = url.slice("data:image/jpeg;base64,".length);
+    return { mimeType: "image/jpeg", base64, byteLength: Buffer.from(base64, "base64").length };
+  }
   const response = await fetch(url);
   if (!response.ok) {
     throw new AIProviderError(

@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
+import { Mic } from "lucide-react";
 import axios from "axios";
-import toast from "react-hot-toast";
+import { toast } from "sonner";
 import { agentAPI, type MedicationScheduleProposalResponse } from "../../services/api/agentApi";
 import Spinner from "../Spinner";
 import { Button } from "../ui/button";
@@ -14,10 +15,13 @@ import {
 } from "../ui/dialog";
 import { Field, FieldError, FieldGroup, FieldLabel } from "../ui/field";
 import { Textarea } from "../ui/textarea";
+import { useProposalMedicine } from "./useProposalMedicine";
+import ManualScheduleForm from "./ManualScheduleForm";
 
 interface MedicationScheduleDialogProps {
   open: boolean;
   onOpenChange: (open: boolean) => void;
+  onScheduleCreated?: () => void;
 }
 
 function readableTimes(times: string[]): string {
@@ -27,9 +31,13 @@ function readableTimes(times: string[]): string {
 export default function MedicationScheduleDialog({
   open,
   onOpenChange,
+  onScheduleCreated,
 }: MedicationScheduleDialogProps) {
   const [request, setRequest] = useState("");
+  const requestRef = useRef<HTMLTextAreaElement | null>(null);
+  const [showVoiceHelp, setShowVoiceHelp] = useState(false);
   const [draft, setDraft] = useState<MedicationScheduleProposalResponse | null>(null);
+  const medicine = useProposalMedicine(draft?.draft.medicationId);
   const [error, setError] = useState<string | null>(null);
   const [drafting, setDrafting] = useState(false);
   const [confirming, setConfirming] = useState(false);
@@ -37,6 +45,7 @@ export default function MedicationScheduleDialog({
   useEffect(() => {
     if (open) return;
     setRequest("");
+    setShowVoiceHelp(false);
     setDraft(null);
     setError(null);
     setDrafting(false);
@@ -68,7 +77,7 @@ export default function MedicationScheduleDialog({
   };
 
   const handleConfirm = async () => {
-    if (!draft) return;
+    if (!draft || !medicine.ready) return;
     setError(null);
     setConfirming(true);
     try {
@@ -77,6 +86,7 @@ export default function MedicationScheduleDialog({
         draft.confirmationToken,
       );
       toast.success("Medication reminder schedule created");
+      onScheduleCreated?.();
       onOpenChange(false);
     } catch (unknownError) {
       setError(messageFrom(unknownError, "Could not confirm this schedule."));
@@ -87,17 +97,18 @@ export default function MedicationScheduleDialog({
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="gap-5 p-5 sm:max-w-2xl">
+      <DialogContent data-lenis-prevent className="max-h-[min(90svh,48rem)] overflow-y-auto overscroll-contain gap-5 p-5 sm:max-w-2xl [&>*]:shrink-0">
         <DialogHeader>
           <DialogTitle className="text-[17px] tracking-[-0.012em]">
             Schedule medicine
           </DialogTitle>
           <DialogDescription className="leading-relaxed">
-            Describe the reminder you want. Botony can use an active medicine
-            already saved to your account or propose a new one for your review.
+            Enter the details from your medicine label to create a daily reminder.
           </DialogDescription>
         </DialogHeader>
 
+        <ManualScheduleForm open={open} onCreated={() => { onScheduleCreated?.(); onOpenChange(false); }} />
+        <details className="border-t border-border pt-4"><summary className="cursor-pointer text-sm font-medium">Create with AI</summary>
         {!draft ? (
           <form id="medication-schedule-form" onSubmit={handleDraft}>
             <FieldGroup className="gap-4">
@@ -107,13 +118,25 @@ export default function MedicationScheduleDialog({
                 </FieldLabel>
                 <Textarea
                   id="medication-schedule-request"
+                  ref={requestRef}
                   value={request}
                   onChange={(event) => setRequest(event.target.value)}
-                  placeholder="Remind me to take Paracetamol 500 mg at 08:00 and 20:00 in Asia/Kolkata, starting 2026-11-05."
+                  placeholder="For example: remind me to take my prescribed medicine at 8 in the morning every day."
                   maxLength={1000}
                   rows={5}
                   aria-invalid={!!error || undefined}
                 />
+                <Button type="button" variant="outline" className="self-start" onClick={() => {
+                  setShowVoiceHelp(true);
+                  requestRef.current?.focus();
+                }}>
+                  <Mic aria-hidden="true" /> Speak with Wispr Flow
+                </Button>
+                {showVoiceHelp && (
+                  <p role="status" className="text-sm text-muted-foreground">
+                    Tap the Wispr Flow Bubble or your keyboard microphone to speak, then check the text before continuing.
+                  </p>
+                )}
                 <FieldError>{error}</FieldError>
               </Field>
             </FieldGroup>
@@ -128,6 +151,10 @@ export default function MedicationScheduleDialog({
                   <dd>{draft.draft.newMedication.name}{draft.draft.newMedication.strength ? ` · ${draft.draft.newMedication.strength}` : ""}{draft.draft.newMedication.form ? ` · ${draft.draft.newMedication.form}` : ""}</dd>
                 </>
               )}
+              {draft.draft.medicationId && <>
+                <dt className="text-muted-foreground">Saved medicine</dt>
+                <dd>{medicine.label ?? (medicine.error ? "Could not verify medicine. Edit the request and try again." : "Loading medicine...")}</dd>
+              </>}
               <dt className="text-muted-foreground">Reminder times</dt>
               <dd>{readableTimes(draft.draft.times)}</dd>
               <dt className="text-muted-foreground">Timezone</dt>
@@ -149,20 +176,21 @@ export default function MedicationScheduleDialog({
         )}
 
         <DialogFooter className="-mx-5 -mb-5 gap-2 p-4">
+          {draft && <Button type="button" variant="outline" disabled={confirming} onClick={() => { setDraft(null); setError(null); }} className="min-h-11 rounded-full px-4">Edit request</Button>}
           <Button
             variant="ghost"
             onClick={() => onOpenChange(false)}
             disabled={drafting || confirming}
-            className="h-9 rounded-full px-4"
+            className="min-h-11 rounded-full px-4"
           >
             Cancel
           </Button>
-          {!draft ? (
+            {!draft ? (
             <Button
               type="submit"
               form="medication-schedule-form"
               disabled={drafting || !request.trim()}
-              className="h-9 rounded-full px-4"
+              className="min-h-11 rounded-full px-4"
             >
               {drafting && <Spinner className="size-3.5" />}
               {drafting ? "Creating proposal..." : "Review proposal"}
@@ -170,14 +198,15 @@ export default function MedicationScheduleDialog({
           ) : (
             <Button
               onClick={handleConfirm}
-              disabled={confirming}
-              className="h-9 rounded-full px-4"
+              disabled={confirming || !medicine.ready}
+              className="min-h-11 rounded-full px-4"
             >
               {confirming && <Spinner className="size-3.5" />}
               {confirming ? "Creating schedule..." : "Confirm schedule"}
             </Button>
           )}
         </DialogFooter>
+        </details>
       </DialogContent>
     </Dialog>
   );

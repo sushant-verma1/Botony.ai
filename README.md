@@ -1,3 +1,23 @@
+# Botony local website
+
+Run the website and its local services with Docker Desktop:
+
+```sh
+docker compose up --build
+```
+
+Open http://localhost:4173 and register a local account. The API runs at http://localhost:3000. PostgreSQL data is kept in a Docker volume, and Redis supports the reminder worker. The Compose credentials are for local development only.
+
+The app starts without AI or Cloudinary credentials. Chat and prescription photo uploads show an unavailable message until the corresponding keys are configured. To enable them, set `GEMINI_API_KEY` and/or `GROQ_API_KEY`, plus `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, and `CLOUDINARY_API_SECRET` in the environment before starting Compose. Photo uploads also require the configured malware scanner or an explicitly configured development environment that allows unscanned uploads. Do not upload real medical information to an unverified development setup.
+
+## Android debug app
+
+The Android project is in `frontend/android`. Install frontend dependencies, run `npm run build` in `frontend`, then run `npx cap sync android`. Open the Android project in Android Studio or run `gradlew.bat assembleDebug` from `frontend/android` on Windows. The debug APK is generated at `frontend/android/app/build/outputs/apk/debug/app-debug.apk`.
+
+The debug build defaults to `http://localhost:3000/api`. For a USB-connected Android device or emulator, run `adb reverse tcp:3000 tcp:3000` while the local API is running. For another backend, set `VITE_API_URL` before building the frontend, then sync again. A physical phone needs a reachable HTTPS API and an appropriate authentication and CORS configuration. The local Compose API is bound to the development machine and is not a phone-accessible deployment.
+
+Install and set up Wispr Flow separately on Android. In chat, use the microphone button to focus the message field, then tap the Wispr Flow Bubble to dictate. The app does not launch Wispr recording automatically. Android can schedule local reminder notifications after permission is granted. The prototype schedules up to seven days ahead and refreshes them when the app opens or returns to the foreground. Exact-alarm permission may be required for timely reminders. Changes made elsewhere are picked up when the app next synchronizes. The complete phone sign-in and prescription flow still needs device testing.
+
 # 🧠 AI Medical Counselor (Prototype)
 
 A safe, AI-powered medical information assistant designed to provide **educational health guidance** with strict safety guardrails.
@@ -29,7 +49,7 @@ Unlike typical AI chat apps, this system includes:
 
 ### 🤖 AI-Powered Responses
 
-* Uses Claude API for generating responses
+* Uses Gemini API with Groq fallback for generating responses
 * Strict system prompt to avoid:
 
   * Diagnosis
@@ -84,7 +104,7 @@ Unlike typical AI chat apps, this system includes:
 
 ### AI
 
-* Anthropic Claude API
+* Google Gemini API and Groq fallback
 
 ### Deployment
 
@@ -171,7 +191,7 @@ Create `.env` file:
 
 ```
 DATABASE_URL=your_database_url
-ANTHROPIC_API_KEY=your_api_key
+GEMINI_API_KEY=your_api_key
 JWT_SECRET=your_secret
 PORT=3000
 ```
@@ -199,7 +219,7 @@ npm run dev
 | Variable          | Description                  |
 | ----------------- | ---------------------------- |
 | DATABASE_URL      | PostgreSQL connection string |
-| ANTHROPIC_API_KEY | Claude API key               |
+| GEMINI_API_KEY | Claude API key               |
 | JWT_SECRET        | Token secret                 |
 | PORT              | Backend port                 |
 

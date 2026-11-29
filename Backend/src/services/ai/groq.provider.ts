@@ -247,6 +247,7 @@ async function generateToolCallsWithGroq(
   messages: AIMessage[],
   tools: AIToolDefinition[],
   temporalContext?: TemporalContext,
+  patientContext?: string,
 ): Promise<AIToolCallResponse> {
   if (!groqApiKey) throw new AIProviderError("Groq API key is not configured.", "groq", false);
   const startedAt = Date.now();
@@ -254,7 +255,7 @@ async function generateToolCallsWithGroq(
     const response = await client.chat.completions.create({
       model: groqModel,
       max_tokens: 600,
-      messages: await toChatMessages(messages, [], undefined, temporalContext),
+      messages: await toChatMessages(messages, [], patientContext, temporalContext),
       tools: tools.map((tool) => ({
         type: "function" as const,
         function: {

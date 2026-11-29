@@ -1,3 +1,4 @@
+import { Capacitor } from "@capacitor/core";
 import { reminderAPI } from "./api/reminderApi";
 
 function base64UrlToUint8Array(value: string): Uint8Array {
@@ -7,7 +8,7 @@ function base64UrlToUint8Array(value: string): Uint8Array {
 }
 
 export async function registerServiceWorker(): Promise<ServiceWorkerRegistration | null> {
-  if (!("serviceWorker" in navigator)) return null;
+  if (Capacitor.isNativePlatform() || !("serviceWorker" in navigator)) return null;
   return navigator.serviceWorker.register("/service-worker.js");
 }
 

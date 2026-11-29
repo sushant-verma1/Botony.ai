@@ -1,5 +1,6 @@
-import { BrowserRouter, Routes, Route } from "react-router-dom";
-import { Toaster } from "react-hot-toast";
+import { BrowserRouter, Routes, Route, Navigate } from "react-router-dom";
+import { Capacitor } from "@capacitor/core";
+import { Toaster } from "sonner";
 import { ReactLenis } from "lenis/react";
 import Login from "./components/Login";
 import Register from "./components/Register";
@@ -12,7 +13,7 @@ import AuthScene from "./components/intro/AuthScene";
 export function AppRoutes() {
   return (
     <Routes>
-      <Route path="/" element={<Home />} />
+      <Route path="/" element={Capacitor.isNativePlatform() ? <Navigate to="/chat" replace /> : <Home />} />
       {/* A pathless layout route: AuthScene (the character, wearing whichever
           form is routed to) stays mounted across /login <-> /register, which
           is what lets the character step back for the taller register form
@@ -42,7 +43,7 @@ function App() {
           honours prefers-reduced-motion itself, so no extra check is needed
           here. */}
       <ReactLenis root options={{ anchors: true }} />
-      <Toaster position="top-right" />
+      <Toaster position="top-center" closeButton />
       <AppRoutes />
     </BrowserRouter>
   );

@@ -2,6 +2,8 @@ import { TriangleAlert } from "lucide-react";
 import type { ChatMessage, MedicationScheduleProposal, MedicineScheduleMutationProposal } from "../types/chat";
 import Mark from "./Mark";
 import { Button } from "./ui/button";
+import { useProposalMedicine } from "./chat/useProposalMedicine";
+import ShareReview from "./chat/ShareReview";
 
 interface MessageBubbleProps {
   message: ChatMessage;
@@ -27,6 +29,7 @@ function MessageBubble({
   onConfirmMedicineScheduleMutation,
   confirmingMedicationSchedule = false,
 }: MessageBubbleProps) {
+  const medicine = useProposalMedicine(message.medicationScheduleProposal?.draft.medicationId);
   const isUser = message.role === "user";
   const isEmergency = message.emergencyDetected;
 
@@ -88,16 +91,11 @@ function MessageBubble({
                   <dd>{message.medicationScheduleProposal.draft.newMedication.name}{message.medicationScheduleProposal.draft.newMedication.strength ? ` · ${message.medicationScheduleProposal.draft.newMedication.strength}` : ""}{message.medicationScheduleProposal.draft.newMedication.form ? ` · ${message.medicationScheduleProposal.draft.newMedication.form}` : ""}</dd>
                 </>
               )}
-        {message.medicineScheduleMutationProposal && (
-          <section className="mt-4 rounded-xl border border-border bg-muted/40 p-4">
-            <p className="text-sm font-medium">Review medicine reminder {message.medicineScheduleMutationProposal.operation === "deleteMedicineSchedule" ? "deletion" : "update"}</p>
-            <p className="mt-2 text-xs text-muted-foreground">This change will only be applied after you confirm.</p>
-            <Button className="mt-4" onClick={() => onConfirmMedicineScheduleMutation?.(message.medicineScheduleMutationProposal!)} disabled={!onConfirmMedicineScheduleMutation || confirmingMedicationSchedule}>
-              {confirmingMedicationSchedule ? "Confirming..." : "Confirm change"}
-            </Button>
-          </section>
-        )}
-              <dt className="text-muted-foreground">Time</dt>
+              {message.medicationScheduleProposal.draft.medicationId && <>
+              <dt className="text-muted-foreground">Saved medicine</dt>
+              <dd>{medicine.label ?? (medicine.error ? "Could not verify medicine. Ask for a new proposal." : "Loading medicine...")}</dd>
+            </>}
+            <dt className="text-muted-foreground">Time</dt>
               <dd>{message.medicationScheduleProposal.draft.times.join(", ")}</dd>
               <dt className="text-muted-foreground">Timezone</dt>
               <dd>{message.medicationScheduleProposal.draft.timezone}</dd>
@@ -116,9 +114,20 @@ function MessageBubble({
             <Button
               className="mt-4"
               onClick={() => onConfirmMedicationSchedule?.(message.medicationScheduleProposal!)}
-              disabled={!onConfirmMedicationSchedule || confirmingMedicationSchedule}
+              disabled={!onConfirmMedicationSchedule || confirmingMedicationSchedule || !medicine.ready}
             >
               {confirmingMedicationSchedule ? "Creating schedule..." : "Confirm schedule"}
+            </Button>
+          </section>
+        )}
+        {!message.medicationScheduleProposal && !message.medicineScheduleMutationProposal && message.content.trim() && <ShareReview text={message.content} />}
+
+        {message.medicineScheduleMutationProposal && (
+          <section className="mt-4 rounded-xl border border-border bg-muted/40 p-4">
+            <p className="text-sm font-medium">Review medicine reminder {message.medicineScheduleMutationProposal.operation === "deleteMedicineSchedule" ? "deletion" : "update"}</p>
+            <p className="mt-2 text-xs text-muted-foreground">This change will only be applied after you confirm.</p>
+            <Button className="mt-4" onClick={() => onConfirmMedicineScheduleMutation?.(message.medicineScheduleMutationProposal!)} disabled={!onConfirmMedicineScheduleMutation || confirmingMedicationSchedule}>
+              {confirmingMedicationSchedule ? "Confirming..." : "Confirm change"}
             </Button>
           </section>
         )}

@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor, within } from "@testing-library/rea
 import userEvent from "@testing-library/user-event";
 import Chat from "./Chat";
 import { chatAPI } from "../services/api/chatApi";
-import toast from "react-hot-toast";
+import { toast } from "sonner";
 import type { ChatMessage, ConversationSummary } from "../types/chat";
 
 const { mockNavigate, mockLogout } = vi.hoisted(() => ({
@@ -35,8 +35,8 @@ vi.mock("../services/api/chatApi", () => ({
   },
 }));
 
-vi.mock("react-hot-toast", () => ({
-  default: { success: vi.fn(), error: vi.fn() },
+vi.mock("sonner", () => ({
+  toast: { success: vi.fn(), error: vi.fn() },
 }));
 
 // Replays a finished answer as the deltas the backend streams, so the

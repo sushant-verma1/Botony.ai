@@ -148,6 +148,14 @@ export async function analyzeReportAttachment(userId: string, attachmentId: stri
       [{ type: "text", label: "untrusted attached medical report", text }],
     );
     const analysis = parseReportAnalysis(response.text);
+    const pages = text.split(/(?=\[Page \d+\]\n)/).filter(Boolean);
+    for (const observation of analysis.observations) {
+      if (!observation.sourcePage) continue;
+      const page = pages.find((item) => item.startsWith(`[Page ${observation.sourcePage}]\n`));
+      if (!page || !page.includes(observation.value)) {
+        delete observation.sourcePage;
+      }
+    }
 
     const result = await prisma.$transaction(async (tx) => {
       await tx.labObservation.deleteMany({ where: { reportId: report.id } });

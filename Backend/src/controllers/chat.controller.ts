@@ -24,12 +24,15 @@ import {
   validateAttachmentsForMessage,
   bindAttachmentsToMessage,
   isDocumentAttachment,
-  getAiImageUrl,
+  getAiImageSource,
+  deleteAttachment,
   extractPdfText,
   AttachmentError,
 } from "../services/attachment.service.js";
 import logger from "../services/logger.js";
 import { buildVerifiedMemoryContext } from "../services/memory.service.js";
+import { buildReportContext, validateReportCitations } from "../services/report-context.service.js";
+import { buildHealthContext } from "../services/health-context.service.js";
 import {
   AgentActionError,
   draftMedicationScheduleFromRequest,
@@ -232,6 +235,12 @@ export const deleteConversationController = async (
     return res.status(403).json({ message: "Not allowed" });
   }
 
+  // Remove private R2 objects before cascading their attachment records.
+  const photos = await prisma.attachment.findMany({
+    where: { userId: req.user.userId, OR: [{ publicId: { startsWith: "r2-photos/" } }, { publicId: { startsWith: "r2-documents/" } }], message: { conversationId } },
+    select: { id: true },
+  });
+  for (const photo of photos) await deleteAttachment(req.user.userId, photo.id);
   await prisma.conversation.delete({ where: { id: conversationId } });
 
   logger.info("Conversation deleted", {
@@ -501,11 +510,14 @@ export const messageController = async (
   try {
     const recentScheduleHistory = await prisma.message.findMany({
       where: { conversationId },
-      select: { role: true, content: true },
+      select: { id: true, role: true, content: true },
       orderBy: { createdAt: "desc" },
-      take: 12,
+      take: 13,
     }) ?? [];
-    const scheduleHistory = recentScheduleHistory.reverse();
+    const scheduleHistory = recentScheduleHistory
+      .filter((message) => !draftUserMessage || message.id !== draftUserMessage.id)
+      .slice(0, 12)
+      .reverse();
     const pendingScheduleRun = await prisma.agentRun.findFirst({
       where: {
         userId: req.user.userId,
@@ -532,12 +544,46 @@ export const messageController = async (
     // Once the planner has asked for details, short replies such as "8 PM"
     // continue the known workflow without relying on another model tool call.
     const continuePendingSchedule = Boolean(
-      pendingScheduleRun && isScheduleClarification(scheduleHistory[scheduleHistory.length - 1]),
+      validatedAttachments.length === 0 && pendingScheduleRun &&
+      !/\b(?:cancel|stop|never\s*mind)\b/i.test(content) &&
+      !content.includes("?") &&
+      !/^(?:what|why|how|where|who|when|can|could|should|is|are|do|does)\b/i.test(content.trim()) &&
+      isScheduleClarification(scheduleHistory[scheduleHistory.length - 1]),
     );
     let discovery: Awaited<ReturnType<typeof discoverToolCall>> = null;
-    if (!continuePendingSchedule) {
+    const [memoryResult, reportResult, healthResult] = await Promise.allSettled([
+      buildVerifiedMemoryContext(req.user.userId, content),
+      buildReportContext(
+        req.user.userId,
+        [...scheduleHistory.slice(-2).map((message) => message.content), content].join("\n"),
+      ),
+      buildHealthContext(req.user.userId, content),
+    ]);
+    if (memoryResult.status === "rejected") {
+      logger.error("Patient memory retrieval failed", { userId: req.user.userId, conversationId });
+    }
+    if (reportResult.status === "rejected") {
+      logger.error("Patient report retrieval failed", { userId: req.user.userId, conversationId });
+    }
+    const discoveryPatientContext = [
+      memoryResult.status === "fulfilled" ? memoryResult.value : "Patient memory could not be retrieved.",
+      reportResult.status === "fulfilled" ? reportResult.value : "Patient reports could not be searched.",
+      healthResult.status === "fulfilled" ? healthResult.value : "Patient health records could not be retrieved.",
+    ].filter(Boolean).join("\n\n") || undefined;
+    // Apply a budget before tool discovery, which can also answer directly.
+    const discoveryTokens = 5_000
+      + toolHistory.reduce((total, message) => total + Math.ceil(message.content.length / 4), 0)
+      + Math.ceil((discoveryPatientContext?.length ?? 0) / 4);
+    if (discoveryTokens > 50_000) {
+      return res.status(400).json({
+        message: "Message exceeds token limit. Please start a new conversation.",
+        totalTokens: discoveryTokens,
+      });
+    }
+    // Tool discovery is text-only; attachments require the multimodal response.
+    if (!continuePendingSchedule && validatedAttachments.length === 0) {
       try {
-        discovery = await discoverToolCall(toolHistory, temporalContext);
+        discovery = await discoverToolCall(toolHistory, temporalContext, discoveryPatientContext);
       } catch (error) {
         logger.warn("Native tool discovery failed; continuing with chat", {
           userId: req.user.userId,
@@ -589,11 +635,18 @@ export const messageController = async (
     // AUTO selection may return a normal health answer or a clarification.
     // That is a successful model outcome, not proof that the request is out
     // of scope, and reusing it avoids a second inference for non-tool turns.
+    const reportContextForAnswer = validatedAttachments.length === 0 && reportResult.status === "fulfilled"
+      ? reportResult.value
+      : undefined;
+
     if (!discoveredTool && directToolResponse) {
+      const answer = reportContextForAnswer
+        ? validateReportCitations(directToolResponse.text, reportContextForAnswer)
+        : directToolResponse.text;
       const assistantMessage = await prisma.message.create({
         data: {
           conversationId,
-          content: directToolResponse.text,
+          content: answer,
           role: "assistant",
           userId: req.user.userId,
           emergencyDetected: false,
@@ -601,7 +654,7 @@ export const messageController = async (
       });
       openEventStream(res);
       sendEvent(res, "start", { provider: directToolResponse.provider });
-      sendEvent(res, "delta", { text: directToolResponse.text });
+      sendEvent(res, "delta", { text: answer });
       sendEvent(res, "done", {
         conversationId,
         messageId: userMessage.id,
@@ -615,7 +668,14 @@ export const messageController = async (
       const schedules = await listMedicineSchedules(req.user.userId);
       const reply = schedules.length === 0
         ? "You do not have any active medicine reminder schedules."
-        : `You have ${schedules.length} active medicine reminder schedule${schedules.length === 1 ? "" : "s"}.`;
+        : schedules.map((schedule) => {
+          const medicine = [schedule.medication.name, schedule.medication.strength, schedule.medication.form]
+            .filter(Boolean)
+            .join(" ");
+          const start = schedule.startsOn.toISOString().slice(0, 10);
+          const end = schedule.endsOn ? `, ending ${schedule.endsOn.toISOString().slice(0, 10)}` : "";
+          return `- ${medicine}: ${schedule.times.join(", ")} (${schedule.timezone}), starting ${start}${end}.`;
+        }).join("\n");
       const assistantMessage = await prisma.message.create({
         data: { conversationId, content: reply, role: "assistant", userId: req.user.userId, emergencyDetected: false },
       });
@@ -741,7 +801,7 @@ export const messageController = async (
     const previousMessages = await prisma.message.findMany({
       where: { conversationId },
       orderBy: { createdAt: "desc" },
-      take: 3,
+      take: 24,
     });
 
     const conversationUpdate: { status?: string; title?: string } = {};
@@ -767,27 +827,6 @@ export const messageController = async (
         content: msg.content,
       }));
 
-    let totalTokens = 0;
-
-    totalTokens += Math.ceil(messagesForClaude.length / 4);
-
-    messagesForClaude.forEach((msg) => {
-      totalTokens += Math.ceil(msg.content.length / 4);
-    });
-
-    logger.info("Token estimation", {
-      conversationId,
-      totalTokens,
-    });
-
-    if (totalTokens > 50000) {
-      return res.status(400).json({
-        message:
-          "Message exceeds token limit. Please start a new conversation.",
-        totalTokens,
-      });
-    }
-
     // Only attachments explicitly attached to *this* message are sent —
     // history is never re-sent with old attachments included.
     const aiAttachments: AIAttachmentContent[] = await Promise.all(
@@ -800,23 +839,27 @@ export const messageController = async (
             text,
           };
         }
-        return { type: "image" as const, url: getAiImageUrl(attachment) };
+        return { type: "image" as const, url: await getAiImageSource(attachment) };
       }),
     );
 
     // Retrieval failure must never make the model invent memory or prevent a
     // patient from receiving ordinary educational guidance. The agent simply
     // runs without long-term context for this turn.
-    let verifiedPatientContext: string | undefined;
-    try {
-      verifiedPatientContext = await buildVerifiedMemoryContext(
-        req.user.userId,
-      );
-    } catch (error) {
-      logger.error("Verified patient memory retrieval failed", {
-        userId: req.user.userId,
-        conversationId,
-        message: error instanceof Error ? error.message : "unknown",
+    const verifiedPatientContext = discoveryPatientContext;
+
+    // Include instructions, output allowance and document text in the estimate.
+    // Image usage varies by provider, so reserve a conservative allowance.
+    const estimatedTokens = 5_000
+      + messagesForClaude.reduce((total, message) => total + Math.ceil(message.content.length / 4), 0)
+      + Math.ceil((verifiedPatientContext?.length ?? 0) / 4)
+      + aiAttachments.reduce((total, attachment) => total + (
+        attachment.type === "text" ? Math.ceil(attachment.text.length / 4) : 4_000
+      ), 0);
+    if (estimatedTokens > 50_000) {
+      return res.status(400).json({
+        message: "The conversation and attachments are too large. Please start a new conversation or use a smaller document.",
+        totalTokens: estimatedTokens,
       });
     }
 
@@ -849,11 +892,14 @@ export const messageController = async (
         if (event.type === "start") {
           sendEvent(res, "start", { provider: event.provider });
         } else if (event.type === "delta") {
-          sendEvent(res, "delta", { text: event.text });
+          if (!reportContextForAnswer) sendEvent(res, "delta", { text: event.text });
         } else {
           // Assembled in memory across the whole stream — nothing is written
           // to the database until the provider has finished.
-          finalText = event.text;
+          finalText = reportContextForAnswer
+            ? validateReportCitations(event.text, reportContextForAnswer)
+            : event.text;
+          if (reportContextForAnswer) sendEvent(res, "delta", { text: finalText });
           completed = event;
         }
       }

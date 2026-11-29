@@ -32,6 +32,8 @@ export function mimeToKind(mimeType: string): AttachmentKind | null {
 }
 
 export const attachmentAPI = {
+  uploadDocument: (file: File) => api.post<AttachmentConfirmResponse>('/attachments/document', file, { headers: { 'Content-Type': 'application/pdf' } }),
+  uploadPhoto: (file: File) => api.post<AttachmentConfirmResponse>('/attachments/photo', file, { headers: { 'Content-Type': file.type } }),
   requestSignature: (kind: AttachmentKind, mimeType: string, sizeBytes: number) =>
     api.post<AttachmentSignatureResponse>('/attachments/signature', {
       kind,

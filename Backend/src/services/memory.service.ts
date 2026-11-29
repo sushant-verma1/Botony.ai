@@ -120,9 +120,28 @@ export async function deleteMemoryFact(userId: string, memoryFactId: string) {
  */
 export async function buildVerifiedMemoryContext(
   userId: string,
+  question = "",
 ): Promise<string | undefined> {
   const now = new Date();
-  const facts = await prisma.memoryFact.findMany({
+  const terms = [...new Set(question.toLowerCase().match(/[a-z0-9]{4,}/g) ?? [])].slice(0, 8);
+  const searchTerms = terms.map((term) => term.startsWith("allerg") ? "allerg" : term);
+  const relevantFacts = searchTerms.length ? await prisma.memoryFact.findMany({
+    where: {
+      userId,
+      status: "VERIFIED",
+      AND: [
+        { OR: [{ expiresAt: null }, { expiresAt: { gt: now } }] },
+        { OR: searchTerms.flatMap((term) => [
+          { category: { contains: term, mode: "insensitive" as const } },
+          { value: { contains: term, mode: "insensitive" as const } },
+        ]) },
+      ],
+    },
+    select: { category: true, value: true, source: true },
+    orderBy: [{ updatedAt: "desc" }, { id: "desc" }],
+    take: MAX_CONTEXT_FACTS,
+  }) : [];
+  const recentFacts = await prisma.memoryFact.findMany({
     where: {
       userId,
       status: "VERIFIED",
@@ -133,6 +152,13 @@ export async function buildVerifiedMemoryContext(
     take: MAX_CONTEXT_FACTS,
   });
 
+  const seen = new Set<string>();
+  const facts = [...relevantFacts, ...recentFacts].filter((fact) => {
+    const key = JSON.stringify([fact.category, fact.value, fact.source]);
+    if (seen.has(key)) return false;
+    seen.add(key);
+    return true;
+  }).slice(0, MAX_CONTEXT_FACTS);
   if (facts.length === 0) return undefined;
 
   const entries = facts.map((fact) =>

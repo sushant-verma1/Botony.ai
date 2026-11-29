@@ -45,7 +45,7 @@ export default function IntroSequence() {
   // the character has dropped into place, no click required.
   const dialogue = useDialogue({ eyeL, eyeR, bar, hero, svg, caption });
 
-  useIntroTimeline(
+  const continueIntro = useIntroTimeline(
     { hero, svg, body, eyes, bar, eyeL, eyeR, box, content, headline },
     dialogue.toggle,
   );
@@ -60,7 +60,7 @@ export default function IntroSequence() {
   return (
     <div ref={hero} className="hero__scene">
       <p ref={headline} className="hero__headline">
-        Tell it where it hurts.
+        type owww
       </p>
 
       {/* What Baymax is saying, laid out like the headline above — the same
@@ -133,7 +133,10 @@ export default function IntroSequence() {
             <textarea
               className="hero__input"
               aria-label="Describe how you are feeling"
-              placeholder="How are you feeling today?"
+              placeholder="Type owww"
+              onChange={(event) => {
+                if (event.target.value.trim().toLowerCase() === "owww") continueIntro();
+              }}
               rows={1}
             />
             <div className="hero__toolbar">

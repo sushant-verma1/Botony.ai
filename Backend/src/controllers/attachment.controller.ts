@@ -7,6 +7,7 @@ import {
   AttachmentError,
 } from "../services/attachment.service.js";
 import logger from "../services/logger.js";
+import { createR2Photo, createR2Document } from "../services/r2-photo.service.js";
 
 function handleAttachmentError(
   error: unknown,
@@ -90,4 +91,20 @@ export const deleteAttachmentController = async (
   } catch (error) {
     return handleAttachmentError(error, res, "Failed to delete attachment");
   }
+};
+
+export const uploadPhotoController = async (req: Express.Request, res: Express.Response) => {
+  try {
+    if (!Buffer.isBuffer(req.body)) throw new AttachmentError("Photo is required.", 400);
+    const photo = await createR2Photo(req.user.userId, req.body, req.get("Content-Type")?.split(";")[0] ?? "");
+    return res.json({ id: photo.id, kind: photo.kind, status: photo.status, mimeType: photo.mimeType, bytes: photo.bytes, width: photo.width, height: photo.height });
+  } catch (error) { return handleAttachmentError(error, res, "Could not upload photo"); }
+};
+
+export const uploadDocumentController = async (req: Express.Request, res: Express.Response) => {
+  try {
+    if (!Buffer.isBuffer(req.body)) throw new AttachmentError("PDF is required.", 400);
+    const doc = await createR2Document(req.user.userId, req.body, req.get("Content-Type")?.split(";")[0] ?? "");
+    return res.json({ id: doc.id, kind: doc.kind, status: doc.status, mimeType: doc.mimeType, bytes: doc.bytes });
+  } catch (error) { return handleAttachmentError(error, res, "Could not upload PDF"); }
 };

@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import axios from "axios";
-import toast from "react-hot-toast";
+import { toast } from "sonner";
 import { useAuth } from "../../context/AuthContext";
 import { LIMITS } from "../landing/limits";
 import Spinner from "../Spinner";

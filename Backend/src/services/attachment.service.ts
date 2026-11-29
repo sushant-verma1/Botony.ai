@@ -7,6 +7,7 @@ import { prisma } from "../config/db.js";
 import logger from "./logger.js";
 import { describeError } from "../utils/error.util.js";
 import { scanAttachment } from "./malware.service.js";
+import { isR2Photo, isR2Document, isR2Attachment, readR2Photo, deleteR2Photo } from "./r2-photo.service.js";
 import type { Attachment, AttachmentKind } from "@prisma/client";
 import {
   ALLOWED_IMAGE_MIME_TYPES,
@@ -609,6 +610,10 @@ export async function getAttachmentDeliveryUrl(
     throw new AttachmentError("Attachment not found", 404);
   }
 
+  if (isR2Attachment(attachment.publicId)) {
+    const bytes = await readR2Photo(attachment.publicId);
+    return { url: `data:${attachment.mimeType};base64,${bytes.toString("base64")}`, mimeType: attachment.mimeType };
+  }
   const format =
     attachment.kind === "IMAGE"
       ? MIME_TO_EXT[attachment.mimeType as keyof typeof MIME_TO_EXT]
@@ -640,6 +645,11 @@ export async function deleteAttachment(
     throw new AttachmentError("Attachment not found", 404);
   }
 
+  if (isR2Attachment(attachment.publicId)) {
+    await deleteR2Photo(attachment.publicId);
+    await prisma.attachment.delete({ where: { id: attachment.id } });
+    return;
+  }
   try {
     await cloudinary.uploader.destroy(attachment.publicId, {
       resource_type: resourceTypeForKind(attachment.kind),
@@ -749,38 +759,48 @@ export function getAiImageUrl(attachment: Attachment): string {
   });
 }
 
+export async function getAiImageSource(attachment: Attachment): Promise<string> {
+  assertReady(attachment);
+  if (!isR2Photo(attachment.publicId)) return getAiImageUrl(attachment);
+  const bytes = await readR2Photo(attachment.publicId);
+  return `data:image/jpeg;base64,${bytes.toString("base64")}`;
+}
+
 /**
  * Neither AI provider consumes PDFs directly, so this is the one place attachment
  * bytes deliberately flow through the backend: a short-lived signed URL is
  * fetched in full and the text extracted, capped, and passed as context
  * instead of the binary. Failure is surfaced, not swallowed.
  */
-export async function extractPdfText(attachment: Attachment): Promise<string> {
+export async function extractPdfText(attachment: Attachment, maxChars = PDF_TEXT_CHAR_LIMIT): Promise<string> {
   assertReady(attachment);
-  const downloadUrl = cloudinary.utils.private_download_url(
-    attachment.publicId,
-    "pdf",
-    {
-      resource_type: "raw",
-      type: "authenticated",
-      expires_at: Math.floor(Date.now() / 1000) + UPLOAD_SIGNATURE_TTL_SECONDS,
-    },
-  );
-
-  const response = await fetch(downloadUrl);
-  if (!response.ok) {
-    throw new AttachmentError("Could not read attached PDF", 502);
+  let buffer: Buffer;
+  if (isR2Document(attachment.publicId)) {
+    buffer = await readR2Photo(attachment.publicId);
+  } else {
+    const downloadUrl = cloudinary.utils.private_download_url(attachment.publicId, "pdf", {
+      resource_type: "raw", type: "authenticated", expires_at: Math.floor(Date.now() / 1000) + UPLOAD_SIGNATURE_TTL_SECONDS,
+    });
+    const response = await fetch(downloadUrl);
+    if (!response.ok) throw new AttachmentError("Could not read attached PDF", 502);
+    buffer = Buffer.from(await response.arrayBuffer());
   }
-  const buffer = Buffer.from(await response.arrayBuffer());
 
   try {
-    const { text } = await extractText(new Uint8Array(buffer), {
-      mergePages: true,
+    const { text: pages } = await extractText(new Uint8Array(buffer), {
+      mergePages: false,
     });
-    return text.length > PDF_TEXT_CHAR_LIMIT
-      ? text.slice(0, PDF_TEXT_CHAR_LIMIT)
-      : text;
+    const text = pages.map((page, index) => {
+      const safePage = page.replace(/\[Page (\d+)\]/g, "[Document text: Page $1]");
+      return `[Page ${index + 1}]\n${safePage}`;
+    }).join("\n\n");
+    if (!pages.some((page) => page.trim())) throw new AttachmentError("No selectable text was found in this PDF. Try uploading a photo of the page instead.", 422);
+    if (text.length > maxChars) {
+      throw new AttachmentError("This PDF is too long to analyze completely. Please upload a shorter document.", 422);
+    }
+    return text;
   } catch (error) {
+    if (error instanceof AttachmentError) throw error;
     logger.error("PDF text extraction failed", {
       attachmentId: attachment.id,
       ...describeError(error),

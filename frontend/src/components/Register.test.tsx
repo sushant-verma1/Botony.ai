@@ -3,7 +3,7 @@ import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 import Register from "./Register";
-import toast from "react-hot-toast";
+import { toast } from "sonner";
 
 const { mockLogin, mockNavigate, mockRegister } = vi.hoisted(() => ({
   mockLogin: vi.fn(),
@@ -34,8 +34,8 @@ vi.mock("react-router-dom", async () => {
   };
 });
 
-vi.mock("react-hot-toast", () => ({
-  default: { success: vi.fn(), error: vi.fn() },
+vi.mock("sonner", () => ({
+  toast: { success: vi.fn(), error: vi.fn() },
 }));
 
 beforeEach(() => {

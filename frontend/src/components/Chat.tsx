@@ -1,11 +1,14 @@
 import { useState, useEffect, useLayoutEffect, useRef } from "react";
 import { useNavigate } from "react-router-dom";
-import toast from "react-hot-toast";
+import { HeartPulse, MessageCircle, Pill, Users } from "lucide-react";
+import { animate, spring } from "animejs";
+import { toast } from "sonner";
 import axios from "axios";
 import { useAuth } from "../context/AuthContext";
 import { chatAPI } from "../services/api/chatApi";
 import { agentAPI } from "../services/api/agentApi";
 import { reminderAPI } from "../services/api/reminderApi";
+import { clearNativeReminders, syncNativeReminders } from "../services/nativeReminders";
 import { authSession } from "../services/api/api";
 import { registerServiceWorker } from "../services/browserPush";
 import { reportAPI, type MedicalReport } from "../services/api/reportApi";
@@ -27,6 +30,7 @@ import Spinner from "./Spinner";
 import ConversationSidebar from "./ConversationSidebar";
 import ConfirmDialog from "./ConfirmDialog";
 import ChatComposer from "./chat/ChatComposer";
+import CareHome from "./chat/CareHome";
 import type { PendingAttachment } from "./chat/ChatComposer";
 import ChatTopBar from "./chat/ChatTopBar";
 import MedicationScheduleDialog from "./chat/MedicationScheduleDialog";
@@ -55,6 +59,7 @@ const OPENERS = [
 ];
 
 export default function Chat() {
+  const [section, setSection] = useState<"chat" | "medicines" | "tracker" | "care">("chat");
   const [messages, setMessages] = useState<ChatMessage[]>([]);
   const [input, setInput] = useState<string>("");
   const [loading, setLoading] = useState<boolean>(false);
@@ -91,10 +96,12 @@ export default function Chat() {
   // ever the one the user just sent, never anything loaded from history.
   const [justSentId, setJustSentId] = useState<string | null>(null);
   const streamAbortRef = useRef<AbortController | null>(null);
+  const phoneReminderSyncEnabledRef = useRef(true);
   // Unread reminders stay in the inbox until the patient acts on them. This
   // set prevents the polling loop from stacking duplicate toasts during one
   // open session without marking a reminder read behind the patient's back.
   const shownReminderNotificationsRef = useRef(new Set<string>());
+  const pressedNavigationRef = useRef<HTMLButtonElement | null>(null);
   const bottomRef = useRef<HTMLDivElement | null>(null);
   const messagesContainerRef = useRef<HTMLDivElement | null>(null);
   const isPrependingRef = useRef<boolean>(false);
@@ -262,19 +269,19 @@ export default function Chat() {
       body: string;
       reminderJobId: string | null;
     }) => {
-      toast((toastItem) => {
+      toast.custom((toastId) => {
         const act = async (status: "TAKEN" | "SKIPPED") => {
           if (!notification.reminderJobId) return;
           try {
             await reminderAPI.logDose(notification.reminderJobId, status);
-            toast.dismiss(toastItem.id);
+            toast.dismiss(toastId);
           } catch {
             toast.error("Could not record this dose");
           }
         };
 
         return (
-          <div className="flex min-w-72 flex-col gap-2">
+          <div className="flex min-w-72 flex-col gap-2 rounded-2xl border border-border bg-background p-4 text-foreground shadow-lg">
             <p className="font-medium">{notification.title}</p>
             <p className="text-sm text-muted-foreground">{notification.body}</p>
             <div className="flex gap-2 pt-1 text-sm">
@@ -300,7 +307,7 @@ export default function Chat() {
                 onClick={async () => {
                   try {
                     await reminderAPI.markNotificationRead(notification.id);
-                    toast.dismiss(toastItem.id);
+                    toast.dismiss(toastId);
                   } catch {
                     toast.error("Could not dismiss reminder");
                   }
@@ -311,7 +318,7 @@ export default function Chat() {
             </div>
           </div>
         );
-      }, { duration: Infinity });
+      }, { id: notification.id, duration: Infinity });
     };
 
     const handleNotification = (notification: {
@@ -336,9 +343,14 @@ export default function Chat() {
       }
     };
 
+    let pollingTimer: number | undefined;
     const connect = async () => {
       try {
         const response = await authSession.fetch("/notifications/stream", { headers: { Accept: "text/event-stream" } });
+        if (response.status === 501) {
+          if (!cancelled) pollingTimer = window.setInterval(() => void loadUnreadOnce(), 60_000);
+          return;
+        }
         if (!response.ok || !response.body) throw new Error("Notification stream unavailable");
         const reader = response.body.getReader();
         const decoder = new TextDecoder();
@@ -367,8 +379,41 @@ export default function Chat() {
     void connect();
     return () => {
       cancelled = true;
+      if (pollingTimer !== undefined) window.clearInterval(pollingTimer);
     };
   }, [isLoggedIn]);
+
+  useEffect(() => {
+    if (!isLoggedIn) return;
+    phoneReminderSyncEnabledRef.current = true;
+    const sync = () => {
+      if (!phoneReminderSyncEnabledRef.current) return;
+      void syncNativeReminders().catch(() => {
+        toast.error("Could not update phone reminders. Open Botony again to retry.");
+      });
+    };
+    sync();
+    const onVisibilityChange = () => {
+      if (document.visibilityState === "visible") sync();
+    };
+    document.addEventListener("visibilitychange", onVisibilityChange);
+    return () => document.removeEventListener("visibilitychange", onVisibilityChange);
+  }, [isLoggedIn]);
+
+  const updatePhoneReminders = (requestPermission = false) => {
+    if (!phoneReminderSyncEnabledRef.current) return;
+    void syncNativeReminders(requestPermission).then((result) => {
+      if (result === "denied" && requestPermission) {
+        toast.error("Allow notifications to receive reminders on this phone.");
+      } else if (result === "inexact") {
+        toast.error("Phone reminders may arrive late. Check Android alarm settings.");
+      } else if (result === "synced" && requestPermission) {
+        toast("Phone reminders cover up to 7 days. Open Botony regularly to refresh them.");
+      }
+    }).catch(() => {
+      toast.error("The schedule was saved, but phone reminders could not be updated.");
+    });
+  };
 
   // Leaving the page stops the answer being generated server-side too.
   useEffect(() => {
@@ -423,18 +468,19 @@ export default function Chat() {
       ]);
 
       try {
-        const { data: signature } = await attachmentAPI.requestSignature(
-          kind,
-          file.type,
-          file.size,
-        );
-        await attachmentAPI.uploadToCloudinary(signature, file);
-        await attachmentAPI.confirm(signature.attachmentId);
+        let uploadedId: string;
+        if (kind === "IMAGE") {
+          const { data } = await attachmentAPI.uploadPhoto(file);
+          uploadedId = data.id;
+        } else {
+          const { data } = await attachmentAPI.uploadDocument(file);
+          uploadedId = data.id;
+        }
 
         setAttachments((prev) =>
           prev.map((a) =>
             a.attachmentId === placeholderId
-              ? { ...a, attachmentId: signature.attachmentId, status: "ready" }
+              ? { ...a, attachmentId: uploadedId, status: "ready" }
               : a,
           ),
         );
@@ -474,7 +520,7 @@ export default function Chat() {
           const range = observation.referenceRange
             ? ` (report range: ${observation.referenceRange})`
             : "";
-          return `• ${observation.name}: ${observation.value}${unit}${range}`;
+          return `• ${observation.name}: ${observation.value}${unit}${range} · ${observation.flag.toLowerCase()}${observation.sourcePage !== null ? ` · page ${observation.sourcePage}` : ""}`;
         }),
       );
     }
@@ -656,6 +702,7 @@ export default function Chat() {
         ),
       );
       toast.success("Medication reminder schedule created");
+      updatePhoneReminders(true);
     } catch (error) {
       const message = axios.isAxiosError(error)
         ? error.response?.data?.message || "Could not create the schedule"
@@ -680,6 +727,7 @@ export default function Chat() {
         ? { ...message, content: completed, medicineScheduleMutationProposal: undefined }
         : message));
       toast.success(completed);
+      updatePhoneReminders();
     } catch (error) {
       const message = axios.isAxiosError(error)
         ? error.response?.data?.message || "Could not apply the schedule change"
@@ -691,6 +739,8 @@ export default function Chat() {
   };
 
   const handleLogout = async () => {
+    phoneReminderSyncEnabledRef.current = false;
+    await clearNativeReminders().catch(() => toast.error("Could not clear phone reminders."));
     setShowLogoutConfirm(false);
     setLoggingOut(true);
     try {
@@ -701,12 +751,23 @@ export default function Chat() {
     }
   };
 
+  const animateNavigationPress = (event: React.PointerEvent<HTMLElement>, pressed: boolean) => {
+    if (window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const target = (event.target as HTMLElement).closest("button");
+    const button = pressed ? target : pressedNavigationRef.current;
+    if (!button || !event.currentTarget.contains(button)) return;
+    pressedNavigationRef.current = pressed ? button : null;
+    animate(button, {
+      scale: pressed ? 0.96 : 1,
+      ease: spring({ bounce: 0.15, duration: 220 }),
+    });
+  };
   const activeConversation =
     conversations.find((c) => c.id === conversationId) ?? null;
 
   return (
     <SidebarProvider
-      className="chat h-svh min-h-svh overflow-hidden"
+      className="chat h-dvh min-h-dvh overflow-hidden"
       data-text-size={prefs.textSize}
     >
       <ConversationSidebar
@@ -722,6 +783,7 @@ export default function Chat() {
       />
 
       <SidebarInset className="min-w-0 overflow-hidden">
+        <div className="mobile-chat-view" hidden={section !== "chat"}>
         <ChatTopBar
           name={user?.name}
           email={user?.email}
@@ -736,6 +798,11 @@ export default function Chat() {
           onRequestLogout={() => setShowLogoutConfirm(true)}
           loggingOut={loggingOut}
         />
+
+        <div className="flex gap-2 overflow-x-auto border-b border-border px-3 py-2 sm:px-4" aria-label="Quick actions">
+          <button type="button" onClick={() => setShowMedicationSchedule(true)} className="min-h-11 shrink-0 rounded-full border border-border px-4 text-sm font-medium active:bg-muted">Medicine reminder</button>
+          <button type="button" disabled={!!input.trim() || loading || switchingChat} onClick={() => setInput("Please prepare a short summary of the symptoms I have described for my doctor. Include uncertainties and ask me to review it before I share it.")} className="min-h-11 shrink-0 rounded-full border border-border px-4 text-sm font-medium active:bg-muted disabled:opacity-50">Prepare doctor summary</button>
+        </div>
 
         {/* The transcript and the hem that fades it into the composer. */}
         <div className="relative min-h-0 flex-1">
@@ -812,6 +879,22 @@ export default function Chat() {
           enterSends={prefs.enterSends}
           maxLength={MAX_MESSAGE_LENGTH}
         />
+        </div>
+        {section !== "chat" && <CareHome key={section} refreshKey={String(showMedicationManager) + String(showMedicationSchedule) + String(showHealthTracker) + String(showCareCircle)} section={section} onBack={() => setSection("chat")} onManageMedicines={() => setShowMedicationManager(true)} onSchedule={() => setShowMedicationSchedule(true)} onTrack={() => setShowHealthTracker(true)} onCare={() => setShowCareCircle(true)} />}
+        <nav className="mobile-care-nav" aria-label="Main navigation" onPointerDown={(event) => animateNavigationPress(event, true)} onPointerUp={(event) => animateNavigationPress(event, false)} onPointerCancel={(event) => animateNavigationPress(event, false)} onPointerLeave={(event) => animateNavigationPress(event, false)}>
+          <button type="button" aria-current={section === "chat" ? "page" : undefined} onClick={() => setSection("chat")}>
+            <MessageCircle aria-hidden="true" /><span>Chat</span>
+          </button>
+          <button type="button" aria-current={section === "medicines" ? "page" : undefined} onClick={() => setSection("medicines")}>
+            <Pill aria-hidden="true" /><span>Medicines</span>
+          </button>
+          <button type="button" aria-current={section === "tracker" ? "page" : undefined} onClick={() => setSection("tracker")}>
+            <HeartPulse aria-hidden="true" /><span>Tracker</span>
+          </button>
+          <button type="button" aria-current={section === "care" ? "page" : undefined} onClick={() => setSection("care")}>
+            <Users aria-hidden="true" /><span>Care circle</span>
+          </button>
+        </nav>
       </SidebarInset>
 
       <ProfileDialog
@@ -829,6 +912,7 @@ export default function Chat() {
         onOpenChange={(open) => setOpenDialog(open ? "safety" : null)}
       />
       <MedicationScheduleDialog
+        onScheduleCreated={() => updatePhoneReminders(true)}
         open={showMedicationSchedule}
         onOpenChange={setShowMedicationSchedule}
       />

@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { useNavigate, Link } from "react-router-dom";
-import toast from "react-hot-toast";
+import { toast } from "sonner";
 import { AxiosError } from "axios";
 import { useAuth } from "../context/AuthContext";
 import { authAPI } from "../services/api/api";

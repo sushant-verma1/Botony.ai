@@ -3,11 +3,45 @@
   "name": "botony-backend",
   "main": "cloudflare-worker.mjs",
   "compatibility_date": "2026-11-25",
-  "compatibility_flags": ["nodejs_compat"],
-  "vars": { "CLOUDFLARE_WORKER": "true", "NODE_ENV": "production", "ALLOWED_ORIGINS": "https://localhost", "REMINDER_QUEUE_PREFIX": "botony" },
-  "durable_objects": {
-    "bindings": [{ "name": "RATE_LIMITER", "class_name": "CloudflareRateLimiter" }]
+  "compatibility_flags": [
+    "nodejs_compat"
+  ],
+  "vars": {
+    "CLOUDFLARE_WORKER": "true",
+    "NODE_ENV": "production",
+    "ALLOWED_ORIGINS": "https://localhost",
+    "REMINDER_QUEUE_PREFIX": "botony",
+    "ALLOW_UNSCANNED_UPLOADS": "true"
   },
-  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["CloudflareRateLimiter"] }],
-  "triggers": { "crons": ["* * * * *", "0 * * * *"] }
+  "durable_objects": {
+    "bindings": [
+      {
+        "name": "RATE_LIMITER",
+        "class_name": "CloudflareRateLimiter"
+      }
+    ]
+  },
+  "migrations": [
+    {
+      "tag": "v1",
+      "new_sqlite_classes": [
+        "CloudflareRateLimiter"
+      ]
+    }
+  ],
+  "triggers": {
+    "crons": [
+      "* * * * *",
+      "0 * * * *"
+    ]
+  },
+  "r2_buckets": [
+    {
+      "binding": "PHOTO_BUCKET",
+      "bucket_name": "botony-prescription-photos"
+    }
+  ],
+  "images": {
+    "binding": "IMAGES"
+  }
 }

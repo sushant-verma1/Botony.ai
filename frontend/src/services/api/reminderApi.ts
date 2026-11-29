@@ -4,7 +4,15 @@ import type {
   UnreadNotificationsResponse,
 } from '../../types/reminder'
 
+export interface UpcomingReminder {
+  id: string
+  scheduleId: string
+  scheduledFor: string
+  medication: { name: string; strength: string | null }
+}
+
 export const reminderAPI = {
+  getUpcoming: () => api.get<{ reminders: UpcomingReminder[] }>('/reminders/upcoming'),
   getUnreadNotifications: () =>
     api.get<UnreadNotificationsResponse>('/notifications/unread'),
 

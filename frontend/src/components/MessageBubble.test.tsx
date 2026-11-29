@@ -1,5 +1,5 @@
-import { describe, it, expect } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { describe, it, expect, vi } from "vitest";
+import { fireEvent, render, screen } from "@testing-library/react";
 import MessageBubble from "./MessageBubble";
 import type { ChatMessage } from "../types/chat";
 
@@ -80,4 +80,20 @@ describe("MessageBubble", () => {
     expect(screen.getByRole("heading", { name: "You" })).toBeInTheDocument();
     expect(screen.queryByText(/emergency/i)).not.toBeInTheDocument();
   });
+
+  it("allows confirmation of a reminder change without a new reminder proposal", () => {
+    const onConfirm = vi.fn();
+    const proposal = {
+      action: { id: "action-1", expiresAt: "2027-01-01T00:00:00Z" },
+      confirmationToken: "token",
+      operation: "deleteMedicineSchedule" as const,
+    };
+    render(<MessageBubble message={buildMessage({ role: "assistant", medicineScheduleMutationProposal: proposal })}
+      onConfirmMedicineScheduleMutation={onConfirm} />);
+    expect(screen.getByText("Review medicine reminder deletion")).toBeInTheDocument();
+    expect(onConfirm).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Confirm change" }));
+    expect(onConfirm).toHaveBeenCalledWith(proposal);
+  });
+
 });

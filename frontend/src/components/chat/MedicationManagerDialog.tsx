@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import axios from "axios";
-import toast from "react-hot-toast";
+import { toast } from "sonner";
 import { medicationAPI, type Medication } from "../../services/api/medicationApi";
 import Spinner from "../Spinner";
 import { Button } from "../ui/button";
@@ -46,7 +46,7 @@ export default function MedicationManagerDialog({ open, onOpenChange }: { open: 
     const values = inventory[medication.id];
     const quantity = Number(values?.quantity);
     const threshold = values?.refillAt.trim() ? Number(values.refillAt) : undefined;
-    if (!Number.isInteger(quantity) || quantity < 0 || (threshold !== undefined && (!Number.isInteger(threshold) || threshold < 0))) {
+    if (!values?.quantity.trim() || !Number.isInteger(quantity) || quantity < 0 || (threshold !== undefined && (!Number.isInteger(threshold) || threshold < 0))) {
       setError("Supply and refill level must be whole numbers of zero or more."); return;
     }
     setSaving(true); setError(null);

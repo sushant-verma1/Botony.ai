@@ -206,6 +206,7 @@ async function generateToolCallsWithGemini(
   messages: AIMessage[],
   tools: AIToolDefinition[],
   temporalContext?: TemporalContext,
+  patientContext?: string,
 ): Promise<AIToolCallResponse> {
   if (!geminiApiKey) throw new AIProviderError("Gemini API key is not configured.", "gemini", false);
   const startedAt = Date.now();
@@ -214,7 +215,7 @@ async function generateToolCallsWithGemini(
       model: geminiModel,
       contents: await toGeminiContents(messages, []),
       config: {
-        systemInstruction: getSystemPrompt(undefined, temporalContext ?? createTemporalContext()),
+        systemInstruction: getSystemPrompt(patientContext, temporalContext ?? createTemporalContext()),
         maxOutputTokens: 600,
         thinkingConfig: { thinkingLevel: ThinkingLevel.MINIMAL },
         tools: [{

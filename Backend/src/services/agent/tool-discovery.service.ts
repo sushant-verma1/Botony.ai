@@ -27,6 +27,7 @@ export type ToolDiscoveryResult = DiscoveredToolCall | DirectToolResponse;
 export async function discoverToolCall(
   history: AIMessage[],
   temporalContext?: TemporalContext,
+  patientContext?: string,
 ): Promise<ToolDiscoveryResult | null> {
   const selection = await generateToolCalls([
     ...history,
@@ -34,7 +35,7 @@ export async function discoverToolCall(
       role: "user",
       content: "Use a listed application tool only when it directly fulfills the latest patient request or continues its active medical workflow. A mutating tool only prepares a confirmation-required action; never claim it has already happened. If details are missing or multiple independent actions were requested, respond with a concise clarification instead of calling a tool. If no tool is needed, answer the health request normally. Do not treat the absence of a tool call as evidence that the request is out of scope.",
     },
-  ], toolRegistry.all(), temporalContext);
+  ], toolRegistry.all(), temporalContext, patientContext);
   const selected = selection.toolCalls.find((call) => toolRegistry.get(call.name));
   if (!selected) {
     return selection.text.trim()

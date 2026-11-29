@@ -1,4 +1,5 @@
 import { useRef, useState } from "react";
+import { Command } from "cmdk";
 import {
   Ellipsis,
   Pencil,
@@ -58,11 +59,13 @@ export default function ConversationSidebar({
   draftConversation,
 }: ConversationSidebarProps) {
   const { isMobile, setOpenMobile } = useSidebar();
+  const [query, setQuery] = useState("");
 
   // On a phone the rail is a sheet over the transcript, so picking a
   // conversation has to close it or the thing you chose is behind it.
   const select = (id: string) => {
     onSelect(id);
+    setQuery("");
     if (isMobile) setOpenMobile(false);
   };
 
@@ -89,8 +92,30 @@ export default function ConversationSidebar({
         </Button>
       </SidebarHeader>
 
+      <div className="px-3 pb-2">
+        <Command shouldFilter className="conversation-search">
+          <Command.Input
+            aria-label="Find a conversation"
+            placeholder="Find a conversation"
+            value={query}
+            onValueChange={setQuery}
+            className="h-11 w-full rounded-xl border border-border bg-background px-3 text-base"
+          />
+          {query.trim() && <Command.List className="mt-2 max-h-48 overflow-y-auto" aria-label="Search results">
+            <Command.Empty className="px-2 py-3 text-sm text-muted-foreground">No conversations found.</Command.Empty>
+            {conversations.map((conversation) => <Command.Item
+              key={conversation.id}
+              value={conversation.title || "New conversation"}
+              disabled={disabled}
+              onSelect={() => select(conversation.id)}
+              className="cursor-pointer rounded-lg px-3 py-2 text-sm data-[selected=true]:bg-accent"
+            >{conversation.title || "New conversation"}</Command.Item>)}
+          </Command.List>}
+        </Command>
+      </div>
+
       <SidebarContent>
-        <SidebarGroup className="px-3">
+        {!query.trim() && <SidebarGroup className="px-3">
           <SidebarGroupLabel className="chat-label h-auto px-1 pb-2">
             Conversations
           </SidebarGroupLabel>
@@ -118,7 +143,7 @@ export default function ConversationSidebar({
               </SidebarMenu>
             )}
           </SidebarGroupContent>
-        </SidebarGroup>
+        </SidebarGroup>}
       </SidebarContent>
 
       {/* The landing's footer note, where it is just as true. */}

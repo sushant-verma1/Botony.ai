@@ -52,7 +52,7 @@ export type IntroRefs = {
   headline: El<HTMLElement>;
 };
 
-/** Returns a callback that plays the sequence again from a clean slate.
+/** Returns a callback that continues the sequence after the input is complete.
  *
  *  `onSettled`, if given, fires once — right after the glance finishes and the
  *  character has dropped into its settle position — which is what the caller
@@ -62,6 +62,8 @@ export function useIntroTimeline(
   onSettled?: () => void,
 ): () => void {
   const replay = useRef<() => void>(() => {});
+  const continueIntro = useRef<() => void>(() => {});
+  const inputComplete = useRef(false);
 
   useEffect(() => {
     const hero = refs.hero.current;
@@ -186,7 +188,14 @@ export function useIntroTimeline(
     // INPUT_HOLD — measured from the moment the interface is complete, so the
     // five seconds are five seconds of *finished* state, as specified.
     const settledAt = expandAt + T.expand + T.contentIn;
-    const collapseAt = settledAt + T.hold;
+    const collapseAt = settledAt + Math.max(T.contentOut, T.headlineOut);
+    tl.call(() => {
+      if (!inputComplete.current) tl.pause();
+    }, settledAt);
+    continueIntro.current = () => {
+      inputComplete.current = true;
+      if (tl.paused) tl.play();
+    };
 
     tl.add(content, { opacity: 0, duration: T.contentOut }, collapseAt - T.contentOut)
       .add(
@@ -352,5 +361,5 @@ export function useIntroTimeline(
   ]);
 
   // Stable identity, so handing this to a button never re-renders the tree.
-  return () => replay.current();
+  return () => continueIntro.current();
 }

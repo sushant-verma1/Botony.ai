@@ -1,6 +1,7 @@
 import { httpServerHandler } from "cloudflare:node";
 import { DurableObject } from "cloudflare:workers";
 import app from "./src/app.ts";
+import { withPhotoBindings } from "./src/services/r2-photo.service.ts";
 import { prisma, withWorkerDatabase } from "./src/config/db.ts";
 import {
   dispatchReminderJob,
@@ -21,7 +22,7 @@ function limitFor(request) {
   if (/^\/api\/chat\/(?:message|[^/]+\/message)$/.test(path)) {
     return { name: "chat", limit: 30, windowMs: 60000 };
   }
-  if (/^\/api\/attachments\/(?:signature|[^/]+\/confirm)$/.test(path)) {
+  if (/^\/api\/attachments\/(?:photo|document|signature|[^/]+\/confirm)$/.test(path)) {
     return { name: "attachment", limit: 20, windowMs: 60000 };
   }
   return null;
@@ -85,7 +86,7 @@ export default {
         return errorResponse(request, env, "Rate limiting unavailable.", 503);
       }
     }
-    const { result: response, close } = await withWorkerDatabase(() => server.fetch(request, env, ctx));
+    const { result: response, close } = await withPhotoBindings(env, () => withWorkerDatabase(() => server.fetch(request, env, ctx)));
     if (!response.body) {
       await close();
       return response;

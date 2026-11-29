@@ -210,23 +210,24 @@ async function generateToolCalls(
   messages: AIMessage[],
   tools: AIToolDefinition[],
   temporalContext: TemporalContext = createTemporalContext(),
+  patientContext?: string,
 ): Promise<AIToolCallResponse> {
   if (geminiApiKey === "" && groqApiKey === "") {
     throw new AIServiceError("AI service keys are not configured.", 503);
   }
 
   if (geminiApiKey === "" && groqApiKey !== "") {
-    return generateToolCallsWithGroq(messages, tools, temporalContext);
+    return generateToolCallsWithGroq(messages, tools, temporalContext, patientContext);
   }
   if (groqApiKey !== "" && geminiQuotaCoolingDown()) {
     logger.warn("Skipping Gemini function calling during quota backoff", {
       remainingMs: geminiQuotaBackoffUntil - Date.now(),
       toolCount: tools.length,
     });
-    return generateToolCallsWithGroq(messages, tools, temporalContext);
+    return generateToolCallsWithGroq(messages, tools, temporalContext, patientContext);
   }
   try {
-    return await generateToolCallsWithGemini(messages, tools, temporalContext);
+    return await generateToolCallsWithGemini(messages, tools, temporalContext, patientContext);
   } catch (firstError) {
     markGeminiQuotaBackoff(firstError);
     if (!(firstError instanceof AIProviderError) || !firstError.retryable) {
@@ -237,7 +238,7 @@ async function generateToolCalls(
         remainingMs: geminiQuotaBackoffUntil - Date.now(),
         toolCount: tools.length,
       });
-      return generateToolCallsWithGroq(messages, tools, temporalContext);
+      return generateToolCallsWithGroq(messages, tools, temporalContext, patientContext);
     }
     logger.warn("Gemini function calling failed; retrying", {
       status: firstError.status,
@@ -245,7 +246,7 @@ async function generateToolCalls(
     });
     await delay(RETRY_DELAY_MS);
     try {
-      return await generateToolCallsWithGemini(messages, tools, temporalContext);
+      return await generateToolCallsWithGemini(messages, tools, temporalContext, patientContext);
     } catch (secondError) {
       markGeminiQuotaBackoff(secondError);
       logger.warn("Gemini function calling failed; falling back to Groq", {
@@ -253,7 +254,7 @@ async function generateToolCalls(
         toolCount: tools.length,
       });
       try {
-        return await generateToolCallsWithGroq(messages, tools, temporalContext);
+        return await generateToolCallsWithGroq(messages, tools, temporalContext, patientContext);
       } catch (groqError) {
         reportProviderFailure(secondError, "gemini");
         reportProviderFailure(groqError, "groq");

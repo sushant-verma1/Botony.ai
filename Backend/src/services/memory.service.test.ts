@@ -45,6 +45,21 @@ describe("memory service", () => {
     expect(context).toContain('"value":"Penicillin"');
   });
 
+  it("prioritizes matching older facts before recent facts", async () => {
+    vi.mocked(prisma.memoryFact.findMany)
+      .mockResolvedValueOnce([{ category: "ALLERGY", value: "Penicillin", source: "USER" }] as never)
+      .mockResolvedValueOnce(Array.from({ length: 12 }, (_, index) => ({
+        category: "OTHER", value: `Recent fact ${index}`, source: "USER",
+      })) as never);
+
+    const context = await buildVerifiedMemoryContext("user-1", "What allergies have I reported?");
+    expect(context).toContain("Penicillin");
+    expect(context).not.toContain("Recent fact 11");
+    expect(prisma.memoryFact.findMany).toHaveBeenNthCalledWith(1, expect.objectContaining({
+      where: expect.objectContaining({ userId: "user-1", status: "VERIFIED" }),
+    }));
+  });
+
   it("sanitizes markup in patient memory before it reaches the prompt", async () => {
     vi.mocked(prisma.memoryFact.findMany).mockResolvedValue([
       {
